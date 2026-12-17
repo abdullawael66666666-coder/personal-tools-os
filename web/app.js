@@ -40,7 +40,7 @@
       unknownRoute: "That screen does not exist, so the dashboard was opened instead.",
       notLoaded: "This screen did not load. Its script may be missing; the rest of the app still works.",
       langButton: "العربية", screensLabel: "Screens",
-      toggleSidebar: "Toggle sidebar", toggleTheme: "Toggle dark / light theme"
+      toggleSidebar: "Toggle sidebar", toggleTheme: "Theme"
     },
     ar: {
       skip: "تخطَّ إلى المحتوى الرئيسي", brandSub: "محطة عمل دون اتصال",
@@ -50,7 +50,7 @@
       unknownRoute: "هذه الشاشة غير موجودة، فتم فتح لوحة التحكم بدلًا منها.",
       notLoaded: "لم تُحمَّل هذه الشاشة. قد يكون ملفها مفقودًا؛ وبقية التطبيق يعمل.",
       langButton: "English", screensLabel: "الشاشات",
-      toggleSidebar: "إظهار / إخفاء الشريط الجانبي", toggleTheme: "تبديل المظهر الداكن / الفاتح"
+      toggleSidebar: "إظهار / إخفاء الشريط الجانبي", toggleTheme: "المظهر"
     }
   };
 
@@ -62,8 +62,15 @@
   }
 
   var lang = storageGet("ptos-lang") === "ar" ? "ar" : "en";
+  var THEMES = [
+    ["light", "Light", "فاتح"], ["dark", "Dark", "داكن"],
+    ["midnight", "Midnight", "منتصف الليل"], ["ocean", "Ocean", "محيط"],
+    ["forest", "Forest", "غابة"], ["sunset", "Sunset", "غروب"],
+    ["lavender", "Lavender", "لافندر"], ["rose", "Rose", "وردي"],
+    ["sand", "Sand", "رملي"], ["mono", "Mono", "أحادي"]
+  ];
   var theme = storageGet("ptos-theme");
-  if (theme !== "dark" && theme !== "light") {
+  if (!THEMES.some(function (entry) { return entry[0] === theme; })) {
     theme = (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches)
       ? "dark" : "light";
   }
@@ -373,13 +380,21 @@
   /* ---------- theme / language / sidebar ---------- */
   function applyTheme() {
     document.documentElement.setAttribute("data-theme", theme);
-    var btn = document.getElementById("theme-toggle");
-    var icon = document.getElementById("theme-icon");
-    if (btn) {
-      btn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
-      btn.setAttribute("aria-label", t("toggleTheme"));
+    var select = document.getElementById("theme-select");
+    if (select) {
+      if (!select.options.length) {
+        THEMES.forEach(function (entry) {
+          var option = document.createElement("option");
+          option.value = entry[0];
+          select.appendChild(option);
+        });
+      }
+      Array.prototype.forEach.call(select.options, function (option, index) {
+        option.textContent = THEMES[index][lang === "ar" ? 2 : 1];
+      });
+      select.value = theme;
+      select.setAttribute("aria-label", t("toggleTheme"));
     }
-    if (icon) icon.textContent = theme === "dark" ? "☀" : "☾";
   }
   function applyLanguage() {
     document.documentElement.lang = lang;
@@ -426,9 +441,9 @@
     applyTheme();
     applyLanguage();
 
-    var themeBtn = document.getElementById("theme-toggle");
-    if (themeBtn) themeBtn.addEventListener("click", function () {
-      theme = theme === "dark" ? "light" : "dark";
+    var themeSelect = document.getElementById("theme-select");
+    if (themeSelect) themeSelect.addEventListener("change", function () {
+      theme = themeSelect.value;
       storageSet("ptos-theme", theme);
       applyTheme();
     });
