@@ -6,12 +6,16 @@
   var MODULES = [
     { id: "medical", en: "Lectures, flashcards, exams, analytics and mind maps for medical study.",
       ar: "محاضرات وبطاقات وامتحانات وتحليلات وخرائط ذهنية للدراسة الطبية." },
+    { id: "life", en: "Tasks, habits with streaks, journal and goals.",
+      ar: "مهام وعادات بسلاسل متصلة ويوميات وأهداف." },
     { id: "documents", en: "Extract and convert text from your local documents.",
       ar: "استخراج النصوص وتحويلها من مستنداتك المحلية." },
     { id: "knowledge", en: "Notes and sources you keep, searchable on this device.",
       ar: "ملاحظات ومصادر تحتفظ بها، قابلة للبحث على هذا الجهاز." },
     { id: "data", en: "Inspect and work with your local datasets and tables.",
       ar: "فحص مجموعات البيانات والجداول المحلية والعمل عليها." },
+    { id: "privacy", en: "Sanitize sensitive text locally before sharing it anywhere.",
+      ar: "تنقية النصوص الحساسة محليًا قبل مشاركتها في أي مكان." },
     { id: "prompt", en: "Draft prompts locally; nothing is sent anywhere for you.",
       ar: "صياغة الأوامر محليًا؛ لا يُرسَل أي شيء نيابةً عنك." },
     { id: "localai", en: "Optional local model over loopback. No model is bundled or downloaded.",
@@ -38,7 +42,7 @@
       offlineTitle: "Offline, honestly",
       offlineBody: "This app is served from your own machine and works without an internet " +
         "connection. Deterministic tools never need a model. Local AI is optional: if you " +
-        "run a llama.cpp server yourself on this device, the Local AI screen can talk to it " +
+        "point the Local AI screen at your own llama.cpp install, it can start it and talk to it " +
         "over loopback — the model is never bundled, downloaded, or sent your data by default.",
       loadError: "Could not load the dashboard summary."
     },
