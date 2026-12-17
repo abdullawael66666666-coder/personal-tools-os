@@ -47,7 +47,7 @@ class TestIndexHtml(unittest.TestCase):
     def test_shell_landmarks_and_controls(self):
         for needle in [
             'class="skip-link"', 'id="sidebar"', 'id="nav"', 'id="main"',
-            'id="screen"', 'id="theme-toggle"', 'id="lang-toggle"',
+            'id="screen"', 'id="theme-select"', 'id="lang-toggle"',
             'id="sidebar-toggle"', 'id="toast-wrap"', 'aria-label',
         ]:
             self.assertIn(needle, self.html)
