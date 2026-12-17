@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
-from .core import ApiError, Context, Request
+from .core import ApiError, Context, Request, StreamResult
 from .modules import MODULES
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -77,6 +77,62 @@ def make_handler(ctx: Context, router: Router, csrf_token: str):
         def _json(self, status, obj):
             self._send(status, json.dumps(obj, ensure_ascii=False).encode())
 
+        def _send_stream(self, result: StreamResult):
+            """Write a StreamResult as SSE frames, flushing each one.
+
+            No Content-Length; the connection closes when the iterator is
+            exhausted (or the client goes away, in which case the iterator
+            is closed so generator ``finally`` blocks release locks and
+            upstream connections).
+            """
+            self.close_connection = True
+            self.send_response(result.status)
+            self.send_header("Content-Type", result.content_type)
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self'; img-src 'self' data:; connect-src 'self'",
+            )
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.end_headers()
+            try:
+                for item in result.iterator:
+                    if isinstance(item, dict):
+                        payload = item
+                    else:
+                        payload = {"token": str(item)}
+                    frame = "data: " + json.dumps(
+                        payload, ensure_ascii=False) + "\n\n"
+                    try:
+                        self.wfile.write(frame.encode("utf-8"))
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        break  # client cancelled / went away
+            except Exception as exc:  # headers already sent: report in-band
+                try:
+                    frame = "data: " + json.dumps(
+                        {"error": f"Stream failed: {exc}"},
+                        ensure_ascii=False) + "\n\n"
+                    self.wfile.write(frame.encode("utf-8"))
+                    self.wfile.flush()
+                except Exception:
+                    pass
+            finally:
+                close = getattr(result.iterator, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:
+                        pass
+                if result.on_close is not None:
+                    try:
+                        result.on_close()
+                    except Exception:
+                        pass
+
         def _read_body(self) -> bytes:
             length = int(self.headers.get("Content-Length") or 0)
             if length > MAX_BODY:
@@ -117,8 +173,13 @@ def make_handler(ctx: Context, router: Router, csrf_token: str):
                     query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
                     req = Request(ctx, params, query, body, raw, self.headers)
                     result = handler(req)
+                    if isinstance(result, StreamResult):
+                        return self._send_stream(result)
                     if isinstance(result, tuple):
                         status, obj = result
+                        if isinstance(obj, StreamResult):
+                            obj.status = status
+                            return self._send_stream(obj)
                     else:
                         status, obj = 200, result
                     return self._json(status, obj)
@@ -156,13 +217,43 @@ def serve(data_dir, port: int = 8765) -> None:
     ctx = Context(data_dir)
     router = build_router(ctx)
     token = secrets.token_urlsafe(32)
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(ctx, router, token))
-    print(f"Personal Tools OS {__version__} at http://127.0.0.1:{port}  (data: {ctx.data_dir})")
-    print("Loopback only. Press Ctrl+C to stop.")
+    try:
+        server = ThreadingHTTPServer(
+            ("127.0.0.1", port), make_handler(ctx, router, token)
+        )
+    except OSError as exc:
+        ctx.close()
+        print(
+            f"ERROR: port {port} is already in use on this computer, so "
+            f"Personal Tools OS could not start ({exc}).",
+            flush=True,
+        )
+        print(
+            "Another copy may already be running - open "
+            f"http://127.0.0.1:{port} in your browser, or close the other "
+            "program using that port and run Start.bat again.",
+            flush=True,
+        )
+        raise SystemExit(1) from exc
+    print(
+        f"Personal Tools OS {__version__} at http://127.0.0.1:{port}  "
+        f"(data: {ctx.data_dir})",
+        flush=True,
+    )
+    print("Loopback only. Press Ctrl+C to stop.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        # Modules that own child processes (e.g. local-ai's llama-server)
+        # get a chance to stop them before the context closes.
+        for module in MODULES:
+            shutdown = getattr(module, "shutdown", None)
+            if callable(shutdown):
+                try:
+                    shutdown(ctx)
+                except Exception:
+                    pass
         ctx.close()

@@ -17,6 +17,35 @@ class ApiError(Exception):
         self.message = message
 
 
+class StreamResult:
+    """A handler result streamed to the client as Server-Sent Events.
+
+    ``iterator`` yields items incrementally. A ``str`` item is a text token;
+    a ``dict`` item is a structured frame (e.g. ``{"done": True}`` or
+    ``{"error": "..."}``). The server writes each item as one SSE frame
+    ``data: {json}\\n\\n`` (strings become ``{"token": <str>}``), with no
+    Content-Length and ``Connection: close``, flushing after every frame.
+
+    If the client disconnects, the server closes the iterator (when it has
+    a ``close`` method, as generators do) so ``finally`` blocks in the
+    producing generator run — that is where locks/upstream connections
+    must be released. ``on_close``, when given, is also called exactly
+    once when streaming ends for any reason.
+    """
+
+    def __init__(self, iterator, status: int = 200,
+                 content_type: str = "text/event-stream; charset=utf-8",
+                 on_close=None):
+        if iterator is None or not hasattr(iterator, "__next__"):
+            # Accept any iterable, but store an iterator so close() works
+            # for generators and the server can pull items one by one.
+            iterator = iter(iterator)
+        self.iterator = iterator
+        self.status = status
+        self.content_type = content_type
+        self.on_close = on_close
+
+
 def new_id() -> str:
     return uuid.uuid4().hex
 
