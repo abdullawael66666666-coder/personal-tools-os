@@ -13,7 +13,9 @@ from .core import ApiError, Context, Request, StreamResult
 from .modules import MODULES
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-MAX_BODY = 10 * 1024 * 1024
+# 40 MB: PDF Studio/document conversions send files base64-in-JSON
+# (25 MB/file module cap); loopback-only, still bounded for low RAM.
+MAX_BODY = 40 * 1024 * 1024
 STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
