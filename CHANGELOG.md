@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.1.0 — "add everything" (2026-12-17)
+
+### Added
+- **Local AI auto-start**: settings for llama-server executable + GGUF
+  model paths, context size, threads, port; bounded auto-discovery scan
+  (app/sibling/models folders, `~/models`, and on Windows
+  `D:\Tools\DPersonal-Tools-OS`) with one-click select; Start/Stop from
+  the Local AI screen spawning only the configured executable (argument
+  list, no shell, loopback), PID tracking, health polling with honest
+  starting/ready/failed states + stderr tail, memory-admission refusal
+  with needed/free numbers, external-server detection (never stopped by
+  us), cleanup on app shutdown. Nothing is downloaded.
+- **Streaming local-AI chat**: SSE endpoint + incremental UI rendering,
+  Cancel button, automatic non-streaming fallback.
+- **Personal Life OS**: tasks (due/priority/overdue), habits with
+  check-ins, streaks and weekly targets, journal with mood + search,
+  goals with progress, summary header. EN/AR.
+- **Document Studio**: LibreOffice headless conversion (docx/odt/rtf/…
+  → pdf/txt) with isolated profile, timeout, output verification and
+  honest unavailable state; PDF per-page markers + page count, scanned
+  PDFs reported as no-text (no OCR); medical `document_id` lecture
+  sources are now searchable with citations, missing ones reported.
+- **Workflow import**: strict validation with all problems listed,
+  lands disabled + needs-review, variable/secret values never imported,
+  explicit approval before enable, round-trip tested.
+- **Privacy Vault (Sitr)**: local sanitize/restore screen —
+  pseudonymize/redact/mask/hash, Luhn/IBAN/Egyptian-ID-validated
+  detectors, custom terms/allowlist, encrypted reversible vault.
+- **Launcher fix**: `Start.bat` opens the browser, keeps its window,
+  explains itself and pauses on exit; busy port 8765 now prints a clear
+  message; startup line flushes immediately.
+- 176 tests (was 104), all passing on Linux; 157 API routes.
+
+### Still not verified
+- Windows execution (`Start.bat`, `llama-server.exe` spawn/taskkill,
+  LibreOffice Windows paths, RAM probe), real Qwen behaviour, full
+  browser click-through, PDF path with `pypdf` installed.
+
 ## 1.0.0 — Muse fresh build (2026-12-17)
 
 Fresh implementation of Personal Tools OS written from scratch by Muse at
