@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 
 SCREENS = [
-    "dashboard", "medical", "life", "documents", "knowledge", "data",
-    "privacy", "prompt", "localai", "automation", "backup", "settings",
+    "dashboard", "medical", "life", "documents", "pdf", "knowledge", "data",
+    "privacy", "prompt", "localai", "automation", "backup", "settings", "about",
 ]
 OWNED = [
     WEB / "index.html",
