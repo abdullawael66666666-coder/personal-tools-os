@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Personal Tools OS</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main" data-i18n="skip">Skip to main content</a>
+<div class="app" id="app">
+  <aside class="sidebar" id="sidebar" aria-label="Primary">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-text">
+        <strong>Personal Tools OS</strong>
+        <small data-i18n="brandSub">Offline workstation</small>
+      </span>
+    </div>
+    <nav class="nav" id="nav" aria-label="Screens"></nav>
+    <p class="sidebar-foot muted" data-i18n="sidebarFoot">Local only. Your data stays on this device.</p>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <div class="main-wrap">
+    <header class="topbar">
+      <button type="button" class="btn btn-ghost btn-icon" id="sidebar-toggle"
+              aria-label="Toggle sidebar" aria-expanded="true" aria-controls="sidebar">
+        <span aria-hidden="true">&#9776;</span>
+      </button>
+      <h1 class="topbar-title" id="topbar-title">Personal Tools OS</h1>
+      <span class="topbar-spacer"></span>
+      <button type="button" class="btn btn-ghost" id="lang-toggle"
+              aria-label="Switch language / تبديل اللغة">العربية</button>
+      <button type="button" class="btn btn-ghost btn-icon" id="theme-toggle"
+              aria-label="Toggle dark / light theme" aria-pressed="false">
+        <span aria-hidden="true" id="theme-icon">&#9789;</span>
+      </button>
+    </header>
+
+    <div id="notice-region" aria-live="polite"></div>
+
+    <main class="main" id="main" tabindex="-1">
+      <section id="screen" aria-label="Current screen">
+        <div class="empty" role="status">Loading…</div>
+      </section>
+    </main>
+
+    <footer class="footer muted">
+      <span data-i18n="footer">Offline-first · loopback only · no account, no cloud</span>
+    </footer>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toast-wrap" aria-live="polite" aria-atomic="false"></div>
+<noscript><p class="error" style="padding:1rem">Personal Tools OS needs JavaScript enabled in this local browser.</p></noscript>
+
+<script src="app.js" defer></script>
+<script src="screens/dashboard.js" defer></script>
+<script src="screens/medical.js" defer></script>
+<script src="screens/documents.js" defer></script>
+<script src="screens/knowledge.js" defer></script>
+<script src="screens/data.js" defer></script>
+<script src="screens/prompt.js" defer></script>
+<script src="screens/localai.js" defer></script>
+<script src="screens/automation.js" defer></script>
+<script src="screens/backup.js" defer></script>
+<script src="screens/settings.js" defer></script>
+</body>
+</html>
