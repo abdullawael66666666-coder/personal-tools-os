@@ -25,6 +25,7 @@
     { id: "medical",   group: "study",   icon: "✚", title: "Medical Study Studio", titleAr: "استوديو الدراسة الطبية" },
     { id: "life",      group: "life",    icon: "❀", title: "Personal Life OS",     titleAr: "نظام الحياة الشخصي" },
     { id: "documents", group: "library", icon: "▤", title: "Documents",            titleAr: "المستندات" },
+    { id: "pdf",       group: "library", icon: "▦", title: "PDF Studio",           titleAr: "استوديو PDF" },
     { id: "knowledge", group: "library", icon: "◈", title: "Knowledge",            titleAr: "المعرفة" },
     { id: "data",      group: "library", icon: "▦", title: "Data",                 titleAr: "البيانات" },
     { id: "privacy",   group: "library", icon: "⛨", title: "Privacy Vault (Sitr)", titleAr: "خزنة الخصوصية (ستر)" },
@@ -32,7 +33,8 @@
     { id: "localai",   group: "ai",      icon: "⬢", title: "Local AI",             titleAr: "الذكاء المحلي" },
     { id: "automation", group: "system", icon: "⚙", title: "Automation",           titleAr: "الأتمتة" },
     { id: "backup",    group: "system",  icon: "⛨", title: "Backup",               titleAr: "النسخ الاحتياطي" },
-    { id: "settings",  group: "system",  icon: "☰", title: "Settings",             titleAr: "الإعدادات" }
+    { id: "settings",  group: "system",  icon: "☰", title: "Settings",             titleAr: "الإعدادات" },
+    { id: "about",     group: "system",  icon: "◎", title: "About / Vision",       titleAr: "حول المشروع / الرؤية" }
   ];
   var STRINGS = {
     en: {
