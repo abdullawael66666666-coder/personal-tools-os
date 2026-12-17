@@ -48,7 +48,8 @@ informed scope only; no source copied from the owner's v0.18.0 tree.
 - Lecture source attach persists immediately on import/attach, not on a later Save.
 - Question dedupe fingerprint includes correct answer; blank options rejected/remapped safely;
   importer reports truncation instead of silently capping.
-- Workflow export strips variable values; CSV export formula-guards cells.
+- Workflow export strips variable values; import lands disabled +
+  needs-review, values never imported. CSV export formula-guards cells.
 - External-AI bridge: imported `allow_outside` flags from pasted JSON are ignored;
   source-only validation cannot be bypassed by the payload; human approve gate.
 - Analytics: readiness needs distinct items; measured vs inferred labelled separately.
@@ -59,5 +60,6 @@ informed scope only; no source copied from the owner's v0.18.0 tree.
 active-recall, exam-simulator, learning-analytics, mind-map-studio -> inside
 Medical Study Studio screens/APIs (flashcards, exam, analytics, mind map) but
 separate route prefixes. document-studio merged into Document Intelligence
-(text extraction/conversion-lite; no Office automation). life-os: deferred
-(was planned-only upstream too), noted in README. Others 1:1.
+(+ LibreOffice headless conversion since 1.1.0). life-os: implemented
+since 1.1.0 (tasks/habits/journal/goals). privacy (Sitr) added 1.1.0.
+Others 1:1.
