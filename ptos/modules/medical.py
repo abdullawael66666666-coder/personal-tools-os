@@ -21,6 +21,7 @@ import hashlib
 import json
 import random
 import re
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from ..core import ApiError, new_id, now_iso, require
@@ -436,6 +437,36 @@ _STOP = {"the", "and", "for", "with", "what", "how", "why", "does", "are",
          "is", "in", "of", "to", "a", "an", "explain", "describe"}
 
 
+def _resolve_document_source(ctx, document_id):
+    """Resolve a lecture source's document_id through the documents
+    module's storage (documents.db, table ``documents``), read directly
+    to avoid a circular import. Returns (text, citation_label, note):
+    exactly one of text/note is set — a missing or deleted document is
+    reported honestly, never silently skipped."""
+    if not (ctx.data_dir / "documents.db").exists():
+        return None, None, (
+            f"Document {document_id} could not be searched: the documents "
+            "library does not exist yet (no documents imported).")
+    try:
+        row = ctx.db("documents").execute(
+            "SELECT id, title, filename, content_text FROM documents WHERE id=?",
+            (document_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return None, None, (
+            f"Document {document_id} could not be searched: the documents "
+            "library table is not available.")
+    if row is None:
+        return None, None, (
+            f"Document {document_id} was not found in the documents "
+            "library (it may have been deleted), so it could not be searched.")
+    label = f"{row['title']} ({row['filename']})"
+    if not row["content_text"].strip():
+        return "", label, (
+            f"Document '{row['title']}' has no extractable text stored, "
+            "so no passage could be taken from it.")
+    return row["content_text"], label, None
+
+
 def explain(req):
     lid = req.params["id"]
     query = str(require(req.body, "query")).strip()
@@ -450,11 +481,27 @@ def explain(req):
         terms = [t for t in re.findall(r"[^\W_]+", query.lower(), flags=re.UNICODE) if t]
     extracts = []
     sources_without_text = 0
+    unresolved_document_sources = []
     for row in rows:
-        if not row["text"].strip():
+        text = row["text"]
+        citation_title = row["title"]
+        if row["document_id"]:
+            doc_text, doc_label, doc_note = _resolve_document_source(
+                req.ctx, row["document_id"])
+            if doc_note:
+                unresolved_document_sources.append({
+                    "source_id": row["id"], "source_title": row["title"],
+                    "document_id": row["document_id"], "note": doc_note,
+                })
+            if doc_text:
+                text = (text + "\n" + doc_text) if text.strip() else doc_text
+                citation_title = (
+                    doc_label if row["title"] == f"Document {row['document_id']}"
+                    else f"{row['title']} [document: {doc_label}]")
+        if not text.strip():
             sources_without_text += 1
             continue
-        sentences = re.split(r"(?<=[.!?؟])\s+|\n+", row["text"])
+        sentences = re.split(r"(?<=[.!?؟])\s+|\n+", text)
         for sentence in sentences:
             s = sentence.strip()
             if not s:
@@ -463,7 +510,9 @@ def explain(req):
             matched = [t for t in terms if t in low]
             if matched:
                 extracts.append({
-                    "text": s, "source_id": row["id"], "source_title": row["title"],
+                    "text": s, "source_id": row["id"],
+                    "source_title": citation_title,
+                    "document_id": row["document_id"],
                     "matched_terms": sorted(set(matched)),
                     "_score": (len(set(matched)), sum(low.count(t) for t in matched)),
                 })
@@ -479,16 +528,20 @@ def explain(req):
         message = ("No sources are attached to this lecture, so there is "
                    "nothing source-only to explain from. Attach a source first.")
     elif sources_without_text == len(rows):
-        message = ("Attached source(s) carry no text here (document reference "
-                   "only), so no passage could be extracted.")
+        message = ("Attached source(s) carry no searchable text, so no "
+                   "passage could be extracted.")
     else:
         message = ("No passage in the attached source(s) matches this query. "
                    "Nothing was invented from outside knowledge.")
+    if unresolved_document_sources:
+        message += " " + " ".join(
+            u["note"] for u in unresolved_document_sources)
     return {
         "source_only": True, "found": bool(extracts), "query": query,
         "extracts": extracts, "citations": citations, "message": message,
         "sources_searched": len(rows),
         "sources_without_text": sources_without_text,
+        "unresolved_document_sources": unresolved_document_sources,
     }
 
 

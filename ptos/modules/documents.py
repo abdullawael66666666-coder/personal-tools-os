@@ -1,10 +1,21 @@
-"""Document Intelligence: import, extract text, dedupe, search, export.
+"""Document Intelligence: import, extract text, dedupe, search, export,
+and Document Studio office conversion via LibreOffice headless.
 
 Stdlib only. Text formats are taken as-is (HTML/XML/JSON get light text
 extraction); .docx paragraph text is read from word/document.xml via
 zipfile + ElementTree; .pdf needs the optional ``pypdf`` extra and fails
 honestly (400) when it is absent. No OCR: a document with no extractable
 text is stored with an explicit ``warning`` instead of silent empty success.
+
+Original uploaded files are NOT retained (only extracted text is stored),
+so office conversion takes an uploaded file (filename + content_b64, the
+same pattern as import), or an imported document_id whose stored text is
+converted — labelled honestly, since original formatting is gone.
+
+Conversion runs only the detected ``soffice`` binary, as an argument list
+(never a shell), with a unique throwaway UserInstallation profile per run
+so it never clashes with — and never touches — a LibreOffice the user
+already has open.
 """
 from __future__ import annotations
 
@@ -13,7 +24,11 @@ import binascii
 import hashlib
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
+import uuid
 import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
@@ -31,6 +46,19 @@ MAX_BINARY_BYTES = 10 * 1024 * 1024
 NO_TEXT_WARNING = (
     "No extractable text was found in this document. It may be scanned or "
     "image-only; OCR is not supported, so only its metadata was stored."
+)
+
+# --- Document Studio: LibreOffice conversion -------------------------------
+OFFICE_EXTS = {"docx", "doc", "odt", "rtf", "odp", "pptx", "ppt",
+               "xlsx", "xls", "ods"}
+CONVERT_INPUT_EXTS = sorted(OFFICE_EXTS | {"txt", "md", "csv", "html", "htm"})
+CONVERT_FORMATS = ("pdf", "txt")
+CONVERT_TIMEOUT_SECONDS = 120
+TEXT_PREVIEW_CHARS = 2000
+LIBREOFFICE_ABSENT_MESSAGE = (
+    "LibreOffice was not found on this computer, so office conversion is "
+    "unavailable. Install LibreOffice (libreoffice.org) and try again; "
+    "nothing was converted."
 )
 
 
@@ -138,7 +166,21 @@ def _extract_docx(data: bytes) -> str:
     return "\n".join(paragraphs).strip("\n")
 
 
-def _extract_pdf(data: bytes) -> str:
+def pypdf_available() -> bool:
+    try:
+        import pypdf  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _extract_pdf_detailed(data: bytes) -> tuple[str, int, str | None]:
+    """Return (text, page_count, warning).
+
+    Per-page text is joined with ``--- Page N ---`` markers. A PDF whose
+    pages yield no text at all (scanned/image-only) returns empty text
+    with NO_TEXT_WARNING — markers alone never fake content. No OCR.
+    """
     try:
         from pypdf import PdfReader
     except ImportError:
@@ -150,10 +192,34 @@ def _extract_pdf(data: bytes) -> str:
         )
     try:
         reader = PdfReader(io.BytesIO(data))
+        if getattr(reader, "is_encrypted", False):
+            # Try the empty password (common for "protected" exports);
+            # a real password is an honest failure, never a bypass attempt.
+            try:
+                unlocked = reader.decrypt("")
+            except Exception:
+                unlocked = 0
+            if not unlocked:
+                raise ApiError(
+                    400,
+                    "This PDF is password-protected; its text cannot be "
+                    "extracted without the password. Nothing was stored.",
+                )
         pages = [(page.extract_text() or "") for page in reader.pages]
-    except Exception as exc:  # corrupt/encrypted PDF: honest failure
+    except ApiError:
+        raise
+    except Exception as exc:  # corrupt PDF: honest failure
         raise ApiError(400, f"Could not read this PDF: {exc}")
-    return "\n\n".join(pages).strip()
+    if not any(p.strip() for p in pages):
+        return "", len(pages), NO_TEXT_WARNING
+    text = "\n\n".join(
+        f"--- Page {i} ---\n{page.strip()}" for i, page in enumerate(pages, 1)
+    ).strip()
+    return text, len(pages), None
+
+
+def _extract_pdf(data: bytes) -> str:
+    return _extract_pdf_detailed(data)[0]
 
 
 def _decode_b64(body: dict) -> bytes:
@@ -262,11 +328,15 @@ def import_document(req):
         )
 
     warning = None
+    page_count = None
     if ext in BINARY_EXTS:
         if not has_b64:
             raise ApiError(400, f".{ext} files must be sent as content_b64 (base64).")
         data = _decode_b64(body)
-        text = _extract_docx(data) if ext == "docx" else _extract_pdf(data)
+        if ext == "docx":
+            text = _extract_docx(data)
+        else:
+            text, page_count, warning = _extract_pdf_detailed(data)
     else:
         if has_text:
             raw = body["content_text"]
@@ -287,9 +357,16 @@ def import_document(req):
         raise ApiError(413, "Extracted text too large (5,000,000 character limit).")
 
     title = str(body.get("title") or "").strip() or Path(filename).stem or "Untitled"
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    status, out = _store_document(req.ctx, title, filename, ext, text, warning)
+    if page_count is not None:
+        out["page_count"] = page_count
+    return status, out
 
-    with req.ctx.write(NAME) as conn:
+
+def _store_document(ctx, title, filename, ext, text, warning):
+    """Insert extracted text (deduped by content hash). Returns (status, doc)."""
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    with ctx.write(NAME) as conn:
         existing = conn.execute(
             "SELECT * FROM documents WHERE sha256=?", (digest,)
         ).fetchone()
@@ -338,10 +415,228 @@ def export_document(req):
     return {"filename": f"{stem}.{fmt}", "content": content, "format": fmt}
 
 
+# --------------------------------------------------------------------------
+# Document Studio: LibreOffice headless conversion
+# --------------------------------------------------------------------------
+
+def _windows_soffice_candidates() -> list[str]:
+    if os.name != "nt":
+        return []
+    roots = [os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)"),
+             os.environ.get("LOCALAPPDATA")]
+    candidates = []
+    for root in roots:
+        if root:
+            candidates.append(
+                str(Path(root) / "LibreOffice" / "program" / "soffice.exe"))
+    candidates += [
+        r"C:\Program Files\LibreOffice\program\soffice.exe",
+        r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+    ]
+    return candidates
+
+
+def detect_soffice() -> str | None:
+    """Path to the soffice binary, or None. Tests monkeypatch this."""
+    found = shutil.which("soffice")
+    if found:
+        return found
+    for candidate in _windows_soffice_candidates():
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def libreoffice_status() -> dict:
+    path = detect_soffice()
+    return {
+        "available": bool(path),
+        "path": path,
+        "message": (
+            f"LibreOffice found at {path}; office conversion is available."
+            if path else LIBREOFFICE_ABSENT_MESSAGE
+        ),
+        "convert_formats": list(CONVERT_FORMATS),
+        "input_exts": CONVERT_INPUT_EXTS,
+        "pypdf_available": pypdf_available(),
+        "originals_retained": False,
+    }
+
+
+def convert_status(req):
+    return {"libreoffice": libreoffice_status()}
+
+
+def _run_soffice(soffice: str, input_path: Path, outdir: Path, fmt: str) -> Path:
+    """Run soffice headless; verify a non-empty output before success.
+
+    Argument list only (no shell). A unique UserInstallation profile per
+    run means a LibreOffice the user already has open is never reused,
+    locked against, or touched.
+    """
+    profile_dir = outdir / ".lo-profile"
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    argv = [
+        soffice,
+        "-env:UserInstallation=" + profile_dir.as_uri(),
+        "--headless",
+        "--norestore",
+        "--convert-to", fmt,
+        "--outdir", str(outdir),
+        str(input_path),
+    ]
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True,
+            timeout=CONVERT_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise ApiError(
+            504,
+            f"LibreOffice conversion timed out after "
+            f"{CONVERT_TIMEOUT_SECONDS} seconds and was stopped. "
+            "No converted file was produced.",
+        )
+    except OSError as exc:
+        raise ApiError(503, f"Could not start LibreOffice ({soffice}): {exc}")
+    output = outdir / f"{input_path.stem}.{fmt}"
+    if not output.is_file() or output.stat().st_size == 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        tail = detail[-1][:300] if detail else "no output from LibreOffice"
+        raise ApiError(
+            502,
+            f"LibreOffice did not produce a {fmt} file "
+            f"(exit code {proc.returncode}: {tail}). Nothing was converted.",
+        )
+    return output
+
+
+def convert_document(req):
+    """POST /api/documents/convert
+
+    Body: {format: "pdf"|"txt", import_result?: bool,
+           filename + content_b64  (uploaded office file), or
+           document_id             (convert its stored extracted text)}
+    """
+    body = req.body
+    fmt = str(body.get("format") or "").strip().lower()
+    if fmt not in CONVERT_FORMATS:
+        raise ApiError(400, "Convert format must be 'pdf' or 'txt'.")
+    import_result = body.get("import_result", False)
+    if not isinstance(import_result, bool):
+        raise ApiError(400, "import_result must be a boolean.")
+
+    soffice = detect_soffice()
+    if not soffice:
+        raise ApiError(503, LIBREOFFICE_ABSENT_MESSAGE)
+
+    note = None
+    document_id = body.get("document_id")
+    if document_id is not None and not isinstance(document_id, str):
+        raise ApiError(400, "Field 'document_id' must be a string.")
+    document_id = (document_id or "").strip() or None
+
+    if document_id:
+        row = _get_row(req.ctx, document_id)
+        stem = re.sub(r"[^A-Za-z0-9._-]+", "-",
+                      Path(row["filename"]).stem).strip("-") or "document"
+        input_name = f"{stem}.txt"
+        input_bytes = row["content_text"].encode("utf-8")
+        source = {"kind": "document", "document_id": document_id,
+                  "filename": row["filename"], "title": row["title"]}
+        note = ("Original files are not retained, so this converted the "
+                "document's stored extracted text; original formatting "
+                "is not included. Upload the office file itself to "
+                "convert with full formatting.")
+    else:
+        filename = str(body.get("filename") or "").strip()
+        if not filename:
+            raise ApiError(
+                400, "Provide filename + content_b64, or a document_id.")
+        filename = Path(filename.replace("\\", "/")).name
+        ext = Path(filename).suffix.lower().lstrip(".")
+        if ext not in CONVERT_INPUT_EXTS:
+            raise ApiError(
+                400,
+                f"Unsupported file type '.{ext or '(none)'}' for conversion. "
+                "Supported: " + ", ".join("." + e for e in CONVERT_INPUT_EXTS) + ".",
+            )
+        if ext == fmt:
+            raise ApiError(400, f"File is already .{fmt}; nothing to convert.")
+        input_name = filename
+        input_bytes = _decode_b64(body)
+        source = {"kind": "upload", "filename": filename}
+        if ext in ("xlsx", "xls", "ods") and fmt == "txt":
+            note = ("Spreadsheet-to-text conversion exports the first "
+                    "sheet only (LibreOffice behaviour).")
+
+    unique = uuid.uuid4().hex
+    outdir = Path(req.ctx.data_dir) / "exports" / unique
+    input_dir = outdir / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    input_path = input_dir / input_name
+    input_path.write_bytes(input_bytes)
+
+    output = _run_soffice(soffice, input_path, outdir, fmt)
+    size = output.stat().st_size
+
+    text_preview = None
+    converted_text = None
+    page_count = None
+    if fmt == "txt":
+        # utf-8-sig: LibreOffice txt export may prepend a BOM.
+        converted_text = output.read_bytes().decode("utf-8-sig", errors="replace")
+        text_preview = converted_text[:TEXT_PREVIEW_CHARS]
+    elif pypdf_available():
+        try:
+            converted_text, page_count, _warn = _extract_pdf_detailed(
+                output.read_bytes())
+            text_preview = converted_text[:TEXT_PREVIEW_CHARS] or None
+        except ApiError:
+            converted_text = None  # preview is best-effort; file is verified
+
+    imported = None
+    import_note = None
+    if import_result:
+        if fmt == "txt":
+            warning = None if converted_text.strip() else NO_TEXT_WARNING
+            _status, imported = _store_document(
+                req.ctx, Path(output.name).stem, output.name, "txt",
+                converted_text, warning)
+        elif converted_text is not None:
+            warning = None if converted_text.strip() else NO_TEXT_WARNING
+            _status, imported = _store_document(
+                req.ctx, Path(output.name).stem, output.name, "pdf",
+                converted_text, warning)
+            imported["page_count"] = page_count
+        else:
+            import_note = (
+                "Converted PDF was saved, but its text was not imported: "
+                "PDF text extraction needs the optional 'pypdf' extra, "
+                "which is not installed.")
+
+    return {
+        "converted": True,
+        "format": fmt,
+        "source": source,
+        "output": {"filename": output.name, "path": str(output),
+                   "size_bytes": size},
+        "text_preview": text_preview,
+        "page_count": page_count,
+        "imported": imported,
+        "import_note": import_note,
+        "note": note,
+        "libreoffice_path": soffice,
+    }
+
+
 def routes():
     return [
         ("GET", "/api/documents", list_documents),
         ("POST", "/api/documents", import_document),
+        # Conversion routes precede {id} so "convert" is never read as an id.
+        ("GET", "/api/documents/convert/status", convert_status),
+        ("POST", "/api/documents/convert", convert_document),
         ("GET", "/api/documents/{id}", get_document),
         ("DELETE", "/api/documents/{id}", delete_document),
         ("GET", "/api/documents/{id}/export", export_document),

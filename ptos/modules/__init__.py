@@ -6,8 +6,10 @@ from . import (
     data_extraction,
     documents,
     knowledge,
+    life_os,
     local_ai,
     medical,
+    privacy,
     prompt_studio,
     settings,
 )
@@ -15,10 +17,12 @@ from . import (
 MODULES = [
     dashboard,
     medical,
+    life_os,
     documents,
     prompt_studio,
     knowledge,
     data_extraction,
+    privacy,
     automation,
     local_ai,
     backup,
