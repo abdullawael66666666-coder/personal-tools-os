@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.2.0 — vision in the project + gap features (2026-12-17)
+
+### Added
+- **Vision**: owner's full Arabic vision/overview added faithfully as
+  `docs/VISION_AR.md` (sections 1–21, philosophy, ecosystems, honest
+  limitations, status, what the project is not; external illustrative
+  image links removed). README gained a Vision section near the top
+  (Arabic core definition + English professional definition verbatim).
+  New in-app **About / Vision** screen (EN/AR): definition, seven
+  principles, ecosystem map, hybrid-AI flow, what it is NOT, final
+  vision. No external assets.
+- **PDF Studio** module/screen: info/metadata, merge, split by ranges,
+  extract/delete/reorder/rotate pages, extract text (pages without text
+  reported, no OCR), extract images, encrypt/decrypt, compress with
+  honest before/after reporting, batch queue with per-item results.
+  Outputs are new files under `exports/`; originals untouched;
+  passwords never stored/logged. Needs the `pdf` extra
+  (`pypdf` + `cryptography` for AES-256; RC4-128 fallback is labelled
+  weaker); without it every operation returns an honest 503 with the
+  install command. Server body cap raised 10 MB → 40 MB so the
+  module's 25 MB/file cap is reachable base64-in-JSON.
+- **Universal Document Studio conversions**: 37-route matrix generated
+  from actual tool availability (LibreOffice within-family, stdlib
+  images→PDF incl. PNG alpha, PDF→images via `pdftoppm`, PDF→TXT via
+  pypdf), docx formatting presets (standard/academic/compact/
+  large-print), per-route fidelity notes; cross-family docx↔pptx
+  honestly listed unavailable.
+- **Prompt Laboratory**: version history (snapshot on create/update,
+  restore appends, diff compare), rule-based auditor (labelled
+  heuristic; sensitive matches reported by type/count only),
+  instruction blocks, master composer, prompt chains with persisted
+  runs (manual paste or local-AI steps, approval gates, variable
+  passing, resume/cancel; local-AI unavailable pauses honestly for
+  manual input), experiment tracking + compare, model profiles.
+- **Medical extras**: mistake notebook (derived + manual, dedupe,
+  resolve/reopen), teach-me-my-mistakes with cited source excerpts,
+  cram mode (due cards + mistakes + weak topics, labelled heuristic),
+  interleaved practice, confidence tracking (1–3) + measured
+  calibration analytics, glossary extraction (source-cited, pending
+  approval), Feynman source-only scaffold + saved explanations,
+  topic/past-paper coverage.
+- 240 tests (was 176): with pypdf 239 run + 1 skipped; without it
+  14 pypdf-dependent tests skip and the 503 path is covered.
+  235 API routes (was 157). Live E2E smoke on Linux verified.
+
+### Still not verified
+- Windows execution, real Qwen, full browser click-through,
+  LibreOffice/pdftoppm Windows paths, large real-world files.
+
 ## 1.1.0 — "add everything" (2026-12-17)
 
 ### Added
