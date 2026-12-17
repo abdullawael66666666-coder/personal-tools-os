@@ -4,7 +4,7 @@ Fresh implementation written by Muse. Reference material (audit docs, module lis
 informed scope only; no source copied from the owner's v0.18.0 tree.
 
 ## Stack
-- Python >=3.11 stdlib only. No runtime dependencies. Optional `pypdf` extra for PDF text.
+- Python >=3.11 stdlib only. No runtime dependencies. Optional `pdf` extra (`pypdf` + `cryptography`) for PDF Studio/text/AES-256 encryption.
 - Vanilla JS/CSS frontend, no CDN/fonts/frameworks. Loopback-only server.
 - SQLite, one database file per module under `<data_dir>/<module>.db`.
 - Offline-first; local llama.cpp optional over loopback; model never bundled/downloaded.
@@ -28,7 +28,7 @@ informed scope only; no source copied from the owner's v0.18.0 tree.
 - `ctx.data_dir: Path`, `ctx.settings` dict-like persisted in core.db.
 - Helpers in core: `new_id()`, `now_iso()`, `require(body, field)`, `ApiError`.
 - Server: binds 127.0.0.1 only, CSRF token via `GET /api/session`, POST/PUT/DELETE
-  require `X-PTOS-CSRF` header, CSP/nosniff/no-referrer, 10MB body cap, no request
+  require `X-PTOS-CSRF` header, CSP/nosniff/no-referrer, 40MB body cap (base64 file payloads), no request
   body logging. `GET /api/health`, `GET /api/modules`, `GET /api/dashboard`.
 
 ## Frontend contract (web/ — shell coordinator/stream-owned)
@@ -63,3 +63,16 @@ separate route prefixes. document-studio merged into Document Intelligence
 (+ LibreOffice headless conversion since 1.1.0). life-os: implemented
 since 1.1.0 (tasks/habits/journal/goals). privacy (Sitr) added 1.1.0.
 Others 1:1.
+
+## v1.2.0 additions
+- Vision: `docs/VISION_AR.md` is the owner's canonical Arabic vision
+  (sections 1-21); README Vision section + About/Vision screen mirror it.
+- `pdf_studio` module (screen `pdf`): pypdf-optional page operations,
+  batch, encrypt/compress; honest 503 without the extra; outputs to
+  `exports/`, originals untouched, no OCR.
+- Documents conversion matrix is generated from the same plan the
+  endpoint enforces; unavailable routes say why; no fidelity overclaims.
+- Prompt Laboratory tables live in the existing prompt-studio DB;
+  chains persist runs and pause honestly when local AI is unavailable.
+- Medical extras derive mistakes idempotently from attempts; confidence
+  calibration is measured-only; glossary/Feynman stay source-cited.
