@@ -15,6 +15,7 @@
      A registered screen's title/titleAr override the fallback labels. */
   var GROUPS = [
     { id: "study",   title: "Study",   titleAr: "الدراسة" },
+    { id: "life",    title: "Life",    titleAr: "الحياة" },
     { id: "library", title: "Library", titleAr: "المكتبة" },
     { id: "ai",      title: "AI",      titleAr: "الذكاء الاصطناعي" },
     { id: "system",  title: "System",  titleAr: "النظام" }
@@ -22,9 +23,11 @@
   var NAV = [
     { id: "dashboard", group: "study",   icon: "⌂", title: "Dashboard",            titleAr: "لوحة التحكم" },
     { id: "medical",   group: "study",   icon: "✚", title: "Medical Study Studio", titleAr: "استوديو الدراسة الطبية" },
+    { id: "life",      group: "life",    icon: "❀", title: "Personal Life OS",     titleAr: "نظام الحياة الشخصي" },
     { id: "documents", group: "library", icon: "▤", title: "Documents",            titleAr: "المستندات" },
     { id: "knowledge", group: "library", icon: "◈", title: "Knowledge",            titleAr: "المعرفة" },
     { id: "data",      group: "library", icon: "▦", title: "Data",                 titleAr: "البيانات" },
+    { id: "privacy",   group: "library", icon: "⛨", title: "Privacy Vault (Sitr)", titleAr: "خزنة الخصوصية (ستر)" },
     { id: "prompt",    group: "ai",      icon: "✎", title: "Prompt Studio",        titleAr: "استوديو الأوامر" },
     { id: "localai",   group: "ai",      icon: "⬢", title: "Local AI",             titleAr: "الذكاء المحلي" },
     { id: "automation", group: "system", icon: "⚙", title: "Automation",           titleAr: "الأتمتة" },
