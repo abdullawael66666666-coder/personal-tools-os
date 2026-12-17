@@ -1,0 +1,27 @@
+# Personal data — never commit
+data/
+backups/
+logs/
+*.db
+*.db-wal
+*.db-journal
+*.gguf
+models/
+.env
+*.key
+*.pem
+secrets*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
