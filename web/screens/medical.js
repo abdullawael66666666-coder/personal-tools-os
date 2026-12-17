@@ -66,7 +66,9 @@
 
       var TABS = [
         ["lectures", "Lectures"], ["flashcards", "Flashcards"],
-        ["exam", "Exam tutor"], ["analytics", "Analytics"],
+        ["exam", "Exam tutor"], ["mistakes", "Mistakes"],
+        ["cram", "Cram"], ["glossary", "Glossary"],
+        ["feynman", "Feynman"], ["analytics", "Analytics"],
         ["mindmap", "Mind map"]
       ];
       function showTab(name) {
@@ -82,7 +84,9 @@
         });
         clear(panel);
         ({ lectures: lecturesTab, flashcards: flashcardsTab, exam: examTab,
-           analytics: analyticsTab, mindmap: mindmapTab })[name]();
+           mistakes: mistakesTab, cram: cramTab, glossary: glossaryTab,
+           feynman: feynmanTab, analytics: analyticsTab,
+           mindmap: mindmapTab })[name]();
       }
 
       function loadLectures() {
@@ -120,7 +124,410 @@
               .then(function (data) {
                 state.lectureId = data.lecture.id;
                 PTOS.toast("Lecture created.", "ok");
-                showTab("lectures");
+          /* ---------------- Mistakes / teach-me ---------------- */
+      function mistakesTab() {
+        var teachCard = card("Teach me my mistakes · علّمني أخطائي");
+        teachCard.appendChild(h("p", { "class": "muted small" },
+          "Unresolved mistakes, most repeats first. Explanations come from " +
+          "the question snapshot; excerpts are copied from attached lecture " +
+          "sources when a match exists — nothing is invented."));
+        var teachBox = h("div", null);
+        teachCard.appendChild(teachBox);
+        panel.appendChild(teachCard);
+
+        var listCard = card("Mistake notebook · دفتر الأخطاء");
+        var listBox = h("div", null);
+        listCard.appendChild(listBox);
+        panel.appendChild(listCard);
+
+        var manualCard = card("Add a mistake manually");
+        var mStem = area("Question", 2);
+        var mYours = input("Your answer");
+        var mCorrect = input("Correct answer (required)");
+        var mTopic = input("Topic / lecture");
+        var mExpl = input("Explanation (optional)");
+        manualCard.appendChild(mStem);
+        manualCard.appendChild(row(field("Your answer", mYours),
+          field("Correct answer", mCorrect), field("Topic", mTopic),
+          field("Explanation", mExpl),
+          btn("Add mistake", "btn btn-primary", function () {
+            if (!mStem.value.trim() || !mCorrect.value.trim()) {
+              PTOS.toast("Question and correct answer are required.", "warn");
+              return;
+            }
+            api.post("/api/medical/mistakes", {
+              stem: mStem.value.trim(), your_answer: mYours.value.trim(),
+              correct_answer: mCorrect.value.trim(), topic: mTopic.value.trim(),
+              explanation: mExpl.value.trim()
+            }).then(function (data) {
+              PTOS.toast(data.deduplicated ?
+                "Already in the notebook — repeat counted." : "Mistake added.", "ok");
+              showTab("mistakes");
+            }).catch(function (err) { PTOS.toast(err.message, "error"); });
+          })));
+        panel.appendChild(manualCard);
+
+        function mistakeLine(m, teach) {
+          var box = h("div", { "class": "card" });
+          box.style.cssText = "margin:.6rem 0;padding:.8rem";
+          box.appendChild(h("p", null, m.stem));
+          box.appendChild(h("p", { "class": "muted small" },
+            (m.topic || "(no topic)") + " · missed " + m.times_missed +
+            " time(s)" + (m.last_missed_at ?
+              " · last " + api.fmtDate(m.last_missed_at) : "") +
+            (m.resolved ? " · resolved" : "") +
+            (m.reviewed_at ? " · reviewed " + api.fmtDate(m.reviewed_at) : "")));
+          if (m.your_answer) box.appendChild(h("p", null, "Your answer: " + m.your_answer));
+          box.appendChild(h("p", null, "Correct answer: " + m.correct_answer));
+          if (m.explanation) box.appendChild(h("p", { "class": "muted" },
+            "Explanation: " + m.explanation));
+          if (teach && m.source_excerpt) {
+            var q = h("blockquote", null);
+            q.style.cssText = "margin:.5rem 0;padding:.5rem .8rem;border-inline-start:3px solid var(--accent,#888)";
+            q.appendChild(h("p", null, m.source_excerpt.text));
+            q.appendChild(h("footer", { "class": "muted small" },
+              "— " + m.source_excerpt.source_title +
+              (m.source_excerpt.lecture_title ?
+                " (" + m.source_excerpt.lecture_title + ")" : "")));
+            box.appendChild(q);
+          } else if (teach) {
+            box.appendChild(h("p", { "class": "muted small" },
+              "No matching excerpt in attached lecture sources."));
+          }
+          var actions = row();
+          if (teach) actions.appendChild(btn("Mark reviewed", "btn btn-sm", function () {
+            api.post("/api/medical/mistakes/" + enc(m.id) + "/reviewed", {})
+              .then(function () { PTOS.toast("Marked reviewed (not resolved).", "ok"); showTab("mistakes"); })
+              .catch(function (err) { PTOS.toast(err.message, "error"); });
+          }));
+          actions.appendChild(btn(m.resolved ? "Reopen" : "Resolve", "btn btn-sm", function () {
+            api.post("/api/medical/mistakes/" + enc(m.id) +
+              (m.resolved ? "/reopen" : "/resolve"), {})
+              .then(function () { showTab("mistakes"); })
+              .catch(function (err) { PTOS.toast(err.message, "error"); });
+          }));
+          actions.appendChild(btn("Delete", "btn btn-sm btn-danger", function () {
+            api.del("/api/medical/mistakes/" + enc(m.id))
+              .then(function () { showTab("mistakes"); })
+              .catch(function (err) { PTOS.toast(err.message, "error"); });
+          }));
+          box.appendChild(actions);
+          return box;
+        }
+
+        api.loading(teachBox, "Loading teach-me list…");
+        api.get("/api/medical/mistakes/teach").then(function (data) {
+          clear(teachBox);
+          teachBox.appendChild(h("p", { "class": "muted small" }, data.note));
+          if (!data.items.length) {
+            api.empty(teachBox, "No unresolved mistakes. Wrong answers from submitted attempts land here automatically.");
+            return;
+          }
+          data.items.forEach(function (m) { teachBox.appendChild(mistakeLine(m, true)); });
+        }).catch(function (err) { api.errorBox(teachBox, err, mistakesTab); });
+
+        api.loading(listBox, "Loading mistake notebook…");
+        api.get("/api/medical/mistakes").then(function (data) {
+          clear(listBox);
+          listBox.appendChild(h("p", { "class": "muted small" }, data.note));
+          if (data.by_topic.length) {
+            listBox.appendChild(h("h4", null, "By topic"));
+            data.by_topic.forEach(function (g) {
+              listBox.appendChild(h("p", null,
+                (g.topic || "(no topic)") + ": " + g.unresolved +
+                " unresolved / " + g.total + " total · " +
+                g.total_misses + " miss(es)"));
+            });
+          }
+          if (!data.mistakes.length) {
+            api.empty(listBox, "Notebook is empty.");
+            return;
+          }
+          data.mistakes.forEach(function (m) { listBox.appendChild(mistakeLine(m, false)); });
+        }).catch(function (err) { api.errorBox(listBox, err, mistakesTab); });
+      }
+
+      /* ---------------- Cram mode ---------------- */
+      function cramTab() {
+        var box = h("div", null);
+        panel.appendChild(box);
+        api.loading(box, "Building cram plan…");
+        api.get("/api/medical/cram").then(function (data) {
+          clear(box);
+          var head = card("Cram mode · وضع المراجعة السريعة");
+          head.appendChild(h("p", { "class": "notice notice-warn" },
+            "This is a " + data.label + "."));
+          head.appendChild(h("p", null,
+            data.counts.unresolved_mistakes + " unresolved mistake(s) · " +
+            data.counts.due_flashcards + " due flashcard(s) · " +
+            data.counts.weak_topics + " weak topic(s) (measured accuracy < 70%)"));
+          head.appendChild(h("p", { "class": "muted" },
+            "Estimated items: " + data.estimated_items +
+            " · estimated time ≈ " + data.estimated_minutes + " min (" +
+            data.estimated_minutes_basis + ")"));
+          box.appendChild(head);
+          if (!data.plan.length) {
+            api.empty(box, "Nothing to cram: no due cards, no unresolved mistakes, no measured weak topics yet.");
+            return;
+          }
+          var planCard = card("Prioritized plan (mistakes → due cards → weak topics)");
+          data.plan.forEach(function (p, i) {
+            planCard.appendChild(h("p", null,
+              (i + 1) + ". [" + p.kind.replace("_", " ") + "] " + p.title +
+              (p.topic ? " · " + p.topic : "") + " — " + p.why));
+          });
+          box.appendChild(planCard);
+          box.appendChild(row(
+            btn("Review mistakes", "btn", function () { showTab("mistakes"); }),
+            btn("Review flashcards", "btn", function () { showTab("flashcards"); }),
+            btn("Interleaved practice", "btn btn-primary", function () { showTab("exam"); })));
+        }).catch(function (err) { api.errorBox(box, err, cramTab); });
+      }
+
+      /* ---------------- Glossary ---------------- */
+      function glossaryTab() {
+        var box = h("div", null);
+        panel.appendChild(box);
+        api.loading(box, "Loading lectures…");
+        loadLectures().then(function (lectures) {
+          clear(box);
+          var extractCard = card("Glossary · المسرد");
+          extractCard.appendChild(h("p", { "class": "muted small" },
+            "Candidates are extracted from attached source sentences and stay " +
+            "pending until you approve/edit them. Definitions are copied from " +
+            "the source excerpt or written by you — never invented."));
+          var selBox = h("div", null);
+          var extractMsg = h("p", { "class": "muted", role: "status" });
+          if (lectures.length) {
+            var sel = lectureSelect(false);
+            sel.addEventListener("change", function () {
+              state.lectureId = sel.value; showTab("glossary");
+            });
+            selBox.appendChild(field("Lecture", sel));
+            extractCard.appendChild(row(selBox,
+              btn("Extract candidates from sources", "btn btn-primary", function () {
+                api.loading(extractMsg, "Extracting…");
+                api.post("/api/medical/lectures/" + enc(state.lectureId) +
+                  "/glossary/extract", {})
+                  .then(function (data) {
+                    extractMsg.textContent = data.candidates_found +
+                      " candidate(s) found · " + data.created_pending +
+                      " new pending · " + data.skipped_existing +
+                      " already known. " + data.note;
+                    loadPending(); loadApproved("");
+                  })
+                  .catch(function (err) { extractMsg.textContent = err.message; });
+              })));
+          } else {
+            extractCard.appendChild(h("p", { "class": "muted" },
+              "Create a lecture with sources first to extract terms."));
+          }
+          extractCard.appendChild(extractMsg);
+          box.appendChild(extractCard);
+
+          var pendingCard = card("Pending candidates (approve / edit / reject)");
+          var pendingBox = h("div", null);
+          pendingCard.appendChild(pendingBox);
+          box.appendChild(pendingCard);
+
+          var approvedCard = card("Approved glossary");
+          var searchIn = input("Search term or definition…");
+          var approvedBox = h("div", null);
+          approvedCard.appendChild(row(field("Search", searchIn),
+            btn("Search", "btn", function () { loadApproved(searchIn.value.trim()); })));
+          var manTerm = input("Term");
+          var manDef = input("Definition (your words)");
+          approvedCard.appendChild(row(field("Add term manually", manTerm),
+            field("Definition", manDef),
+            btn("Add approved term", "btn", function () {
+              if (!manTerm.value.trim()) { PTOS.toast("Term is required.", "warn"); return; }
+              api.post("/api/medical/glossary", {
+                term: manTerm.value.trim(), definition: manDef.value.trim(),
+                lecture_id: state.lectureId || null
+              }).then(function () {
+                manTerm.value = ""; manDef.value = ""; loadApproved("");
+              }).catch(function (err) { PTOS.toast(err.message, "error"); });
+            })));
+          approvedCard.appendChild(approvedBox);
+          box.appendChild(approvedCard);
+
+          function loadPending() {
+            api.loading(pendingBox, "Loading pending candidates…");
+            var url = "/api/medical/glossary?status=pending" +
+              (state.lectureId ? "&lecture_id=" + enc(state.lectureId) : "");
+            api.get(url).then(function (data) {
+              clear(pendingBox);
+              if (!data.terms.length) {
+                api.empty(pendingBox, "No pending candidates. Extract from a lecture's sources above.");
+                return;
+              }
+              data.terms.forEach(function (t) {
+                var line = h("div", { "class": "card" });
+                line.style.cssText = "margin:.6rem 0;padding:.8rem";
+                line.appendChild(h("strong", null, t.term));
+                if (t.excerpt) line.appendChild(h("p", { "class": "muted small" },
+                  "Source: “" + t.excerpt + "”" +
+                  (t.source_title ? " — " + t.source_title : "")));
+                var defIn = area("Definition (from source, or write your own)", 2);
+                defIn.value = t.definition || "";
+                line.appendChild(defIn);
+                line.appendChild(row(
+                  btn("Approve", "btn btn-sm btn-primary", function () {
+                    api.post("/api/medical/glossary/" + enc(t.id) + "/approve",
+                      { definition: defIn.value.trim() })
+                      .then(function () { loadPending(); loadApproved(""); })
+                      .catch(function (err) { PTOS.toast(err.message, "error"); });
+                  }),
+                  btn("Reject", "btn btn-sm", function () {
+                    api.post("/api/medical/glossary/" + enc(t.id),
+                      { status: "rejected" })
+                      .then(loadPending)
+                      .catch(function (err) { PTOS.toast(err.message, "error"); });
+                  })));
+                pendingBox.appendChild(line);
+              });
+            }).catch(function (err) { api.errorBox(pendingBox, err, loadPending); });
+          }
+          function loadApproved(q) {
+            api.loading(approvedBox, "Loading glossary…");
+            api.get("/api/medical/glossary?status=approved" +
+              (q ? "&search=" + encodeURIComponent(q) : ""))
+              .then(function (data) {
+                clear(approvedBox);
+                if (!data.terms.length) {
+                  api.empty(approvedBox, q ? "No approved terms match." :
+                    "No approved terms yet.");
+                  return;
+                }
+                data.terms.forEach(function (t) {
+                  var line = h("div", null);
+                  line.style.cssText = "display:flex;gap:.6rem;align-items:flex-start;flex-wrap:wrap;padding:.3rem 0";
+                  line.appendChild(h("strong", null, t.term));
+                  line.appendChild(h("span", null, t.definition || "(no definition yet)"));
+                  if (t.source_title) line.appendChild(h("span",
+                    { "class": "muted small" }, "— " + t.source_title));
+                  line.appendChild(btn("Delete", "btn btn-sm", function () {
+                    api.del("/api/medical/glossary/" + enc(t.id))
+                      .then(function () { loadApproved(q); })
+                      .catch(function (err) { PTOS.toast(err.message, "error"); });
+                  }));
+                  approvedBox.appendChild(line);
+                });
+              }).catch(function (err) { api.errorBox(approvedBox, err, function () { loadApproved(q); }); });
+          }
+          loadPending();
+          loadApproved("");
+        }).catch(function (err) { api.errorBox(box, err, glossaryTab); });
+      }
+
+      /* ---------------- Feynman explain ---------------- */
+      function feynmanTab() {
+        var box = h("div", null);
+        panel.appendChild(box);
+        api.loading(box, "Loading lectures…");
+        loadLectures().then(function (lectures) {
+          clear(box);
+          if (!lectures.length) {
+            api.empty(box, "Create a lecture with attached sources first — Feynman mode is source-only.");
+            return;
+          }
+          var head = card("Feynman explain mode · اشرح بنفسك");
+          head.appendChild(h("p", { "class": "muted small" },
+            "Source-only scaffold: key points are copied from attached sources " +
+            "with citations. The system generates no medical facts here — the " +
+            "explanation you write is your own."));
+          var sel = lectureSelect(false);
+          sel.addEventListener("change", function () {
+            state.lectureId = sel.value; showTab("feynman");
+          });
+          var topicIn = input("Topic (optional, blank = whole lecture)");
+          var scaffoldBox = h("div", null);
+          head.appendChild(row(field("Lecture", sel), field("Topic", topicIn),
+            btn("Build scaffold", "btn btn-primary", function () {
+              api.loading(scaffoldBox, "Extracting key points from sources…");
+              api.post("/api/medical/lectures/" + enc(state.lectureId) + "/feynman",
+                { topic: topicIn.value.trim() })
+                .then(function (data) {
+                  clear(scaffoldBox);
+                  scaffoldBox.appendChild(h("p", { "class": "muted" }, data.message));
+                  if (data.key_points.length) {
+                    scaffoldBox.appendChild(h("h4", null, "Key points (from source)"));
+                    data.key_points.forEach(function (p) {
+                      var q = h("blockquote", null);
+                      q.style.cssText = "margin:.5rem 0;padding:.5rem .8rem;border-inline-start:3px solid var(--accent,#888)";
+                      q.appendChild(h("p", null, p.text));
+                      q.appendChild(h("footer", { "class": "muted small" },
+                        "— " + p.citation));
+                      scaffoldBox.appendChild(q);
+                    });
+                  }
+                  scaffoldBox.appendChild(h("h4", null, "Prompts"));
+                  data.prompts.forEach(function (p) {
+                    scaffoldBox.appendChild(h("p", null, "• " + p));
+                  });
+                  scaffoldBox.appendChild(h("h4", null, "Gaps checklist"));
+                  data.gaps_checklist.forEach(function (g) {
+                    scaffoldBox.appendChild(h("p", null, "☐ " + g));
+                  });
+                })
+                .catch(function (err) { api.errorBox(scaffoldBox, err); });
+            })));
+          head.appendChild(scaffoldBox);
+          box.appendChild(head);
+
+          var writeCard = card("Your explanation");
+          var explIn = area("Explain it simply, in your own words…", 6);
+          var ratingSel = h("select", { "class": "input" });
+          ratingSel.appendChild(h("option", { value: "" }, "(no self-rating)"));
+          [1, 2, 3, 4, 5].forEach(function (r) {
+            ratingSel.appendChild(h("option", { value: String(r) },
+              r + " / 5"));
+          });
+          var savedBox = h("div", null);
+          writeCard.appendChild(explIn);
+          writeCard.appendChild(row(field("Self-rating", ratingSel),
+            btn("Save explanation", "btn btn-primary", function () {
+              if (!explIn.value.trim()) {
+                PTOS.toast("Write your explanation first.", "warn"); return;
+              }
+              var body = { topic: topicIn.value.trim(),
+                           explanation: explIn.value.trim() };
+              if (ratingSel.value) body.self_rating = parseInt(ratingSel.value, 10);
+              api.post("/api/medical/lectures/" + enc(state.lectureId) +
+                "/feynman/explanations", body)
+                .then(function () {
+                  PTOS.toast("Explanation saved.", "ok");
+                  explIn.value = ""; loadSaved();
+                })
+                .catch(function (err) { PTOS.toast(err.message, "error"); });
+            })));
+          writeCard.appendChild(savedBox);
+          box.appendChild(writeCard);
+
+          function loadSaved() {
+            api.get("/api/medical/lectures/" + enc(state.lectureId) +
+              "/feynman/explanations").then(function (data) {
+              clear(savedBox);
+              if (!data.explanations.length) {
+                savedBox.appendChild(h("p", { "class": "muted small" },
+                  "No saved explanations for this lecture yet."));
+                return;
+              }
+              savedBox.appendChild(h("h4", null, "Saved explanations"));
+              data.explanations.forEach(function (e) {
+                savedBox.appendChild(h("p", null,
+                  api.fmtDate(e.created_at) +
+                  (e.topic ? " · " + e.topic : "") +
+                  (e.self_rating ? " · self-rating " + e.self_rating + "/5" : "") +
+                  " — " + e.explanation));
+              });
+            }).catch(function (err) { api.errorBox(savedBox, err, loadSaved); });
+          }
+          loadSaved();
+        }).catch(function (err) { api.errorBox(box, err, feynmanTab); });
+      }
+
+      showTab("lectures");
               })
               .catch(function (err) { createMsg.textContent = err.message; });
           })));
@@ -479,6 +886,31 @@
               renderAttempt(attemptBox, data.attempt);
             }).catch(function (err) { api.errorBox(attemptBox, err); });
           })));
+        var interleaveBox = h("div", null);
+        attemptCard.appendChild(row(
+          btn("Start interleaved practice (mixed topics)", "btn", function () {
+            var body = {};
+            if (countIn.value) body.count = parseInt(countIn.value, 10);
+            api.loading(interleaveBox, "Mixing questions across topics…");
+            api.post("/api/medical/practice/interleaved", body)
+              .then(function (data) {
+                clear(interleaveBox);
+                var dist = Object.keys(data.topic_distribution).map(function (t) {
+                  return (t || "(no topic)") + ": " + data.topic_distribution[t];
+                }).join(" · ");
+                interleaveBox.appendChild(h("p", { "class": "muted small" },
+                  "Topic distribution — " + dist + ". " + data.note));
+                state.attempt = data.attempt;
+                renderAttempt(attemptBox, data.attempt);
+              })
+              .catch(function (err) { api.errorBox(interleaveBox, err); });
+          })));
+        attemptCard.appendChild(h("p", { "class": "muted small" },
+          "Interleaved practice round-robins across topics so neighbouring " +
+          "questions differ where the bank allows it; answers stay hidden " +
+          "until you submit. Optionally rate your confidence per answer " +
+          "(1 guessing · 2 unsure · 3 confident) for calibration analytics."));
+        attemptCard.appendChild(interleaveBox);
         attemptCard.appendChild(attemptBox);
         panel.appendChild(attemptCard);
 
@@ -502,6 +934,7 @@
       function renderAttempt(box, attempt) {
         clear(box);
         var radios = {};
+        var confidences = {};
         attempt.items.forEach(function (item, idx) {
           var q = h("fieldset", null);
           q.style.cssText = "margin:.8rem 0;padding:.8rem";
@@ -519,6 +952,13 @@
             label.appendChild(h("span", null, opt));
             q.appendChild(label);
           });
+          var confSel = h("select", { "class": "input" });
+          confSel.appendChild(h("option", { value: "" }, "confidence (optional)"));
+          confSel.appendChild(h("option", { value: "1" }, "1 · guessing"));
+          confSel.appendChild(h("option", { value: "2" }, "2 · unsure"));
+          confSel.appendChild(h("option", { value: "3" }, "3 · confident"));
+          confidences[item.id] = confSel;
+          q.appendChild(row(field("Confidence", confSel)));
           box.appendChild(q);
         });
         box.appendChild(btn("Submit answers", "btn btn-primary", function () {
@@ -527,7 +967,10 @@
             radios[item.id].forEach(function (r) {
               if (r.checked) picked = parseInt(r.value, 10);
             });
-            return { item_id: item.id, selected_index: picked };
+            var ans = { item_id: item.id, selected_index: picked };
+            var conf = confidences[item.id];
+            if (conf && conf.value) ans.confidence = parseInt(conf.value, 10);
+            return ans;
           });
           api.loading(box, "Grading against the attempt snapshot…");
           api.post("/api/medical/attempts/" + enc(attempt.id) + "/submit",
@@ -557,6 +1000,12 @@
           }
           if (item.explanation) {
             q.appendChild(h("p", { "class": "muted" }, "Explanation: " + item.explanation));
+          }
+          if (item.confidence) {
+            q.appendChild(h("p", { "class": "muted small" },
+              "Your confidence: " + item.confidence + " / 3" +
+              (item.confidence === 3 && !item.is_correct ?
+                " — confident but wrong; see the Mistakes tab." : "")));
           }
           box.appendChild(q);
         });
@@ -611,6 +1060,72 @@
             inferred.appendChild(h("p", { "class": "muted" }, data.reason));
           }
           box.appendChild(inferred);
+
+          var cal = data.confidence_calibration;
+          if (cal) {
+            var calCard = card("Confidence calibration (measured)");
+            calCard.appendChild(h("p", { "class": "muted small" }, cal.note));
+            if (cal.by_level.length) {
+              cal.by_level.forEach(function (b) {
+                calCard.appendChild(h("p", null,
+                  "Confidence " + b.confidence + " (" + b.label_text + "): " +
+                  b.correct + "/" + b.answered + " (" + pct(b.accuracy) + ")"));
+              });
+            } else {
+              calCard.appendChild(h("p", { "class": "muted" },
+                "No answers with a confidence rating yet — rate confidence " +
+                "in the exam tutor to build calibration."));
+            }
+            if (cal.overconfidence) {
+              calCard.appendChild(h("p", {
+                "class": cal.overconfidence.flag ? "notice notice-warn" : "muted"
+              }, "Confident-but-wrong: " +
+                cal.overconfidence.high_confidence_wrong + " of " +
+                cal.overconfidence.high_confidence_answered +
+                " confident answers. " + cal.overconfidence.note));
+            }
+            calCard.appendChild(h("p", { "class": "muted small" },
+              cal.answers_with_confidence + " answer(s) with confidence · " +
+              cal.excluded_without_confidence +
+              " older answer(s) without confidence excluded (counted, not guessed)."));
+            box.appendChild(calCard);
+          }
+
+          var covCard = card("Topic / past-paper coverage (measured counts)");
+          var covBox = h("div", null);
+          covCard.appendChild(covBox);
+          box.appendChild(covCard);
+          api.loading(covBox, "Loading coverage…");
+          api.get("/api/medical/coverage").then(function (cov) {
+            clear(covBox);
+            covBox.appendChild(h("p", { "class": "muted small" },
+              cov.label + ". " + cov.note));
+            if (!cov.topics.length) {
+              api.empty(covBox, "No questions in the bank yet.");
+              return;
+            }
+            cov.topics.forEach(function (t) {
+              covBox.appendChild(h("p", null,
+                (t.topic || "(no topic)") + ": " + t.questions +
+                " question(s) (" + pct(t.share_of_bank) + " of bank)" +
+                " · answered " + t.answered +
+                (t.accuracy === null ? "" : " · accuracy " + pct(t.accuracy)) +
+                " · lecture: " + (t.covered_by_lecture ?
+                  t.covering_lectures.map(function (l) { return l.title; }).join(", ") :
+                  "none matching")));
+            });
+            if (cov.topics_without_lecture.length) {
+              covBox.appendChild(h("p", { "class": "notice notice-warn" },
+                "Topics without a matching lecture: " +
+                cov.topics_without_lecture.join(", ")));
+            }
+            if (cov.lectures_without_questions.length) {
+              covBox.appendChild(h("p", { "class": "muted" },
+                "Lectures without matching questions: " +
+                cov.lectures_without_questions.map(function (l) {
+                  return l.title; }).join(", ")));
+            }
+          }).catch(function (err) { api.errorBox(covBox, err, analyticsTab); });
         }).catch(function (err) { api.errorBox(box, err, analyticsTab); });
       }
 

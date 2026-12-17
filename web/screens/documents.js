@@ -171,6 +171,21 @@
           convDocSelect.appendChild(opt);
         });
         convDocSelect.value = current;
+        if (typeof uniDocSelect !== "undefined" && uniDocSelect) {
+          var uniCurrent = uniDocSelect.value;
+          uniDocSelect.textContent = "";
+          var uniNone = h("option", { value: "" },
+            L("— use uploaded file —", "— استخدام الملف المرفوع —"));
+          uniNone.value = "";
+          uniDocSelect.appendChild(uniNone);
+          state.docs.forEach(function (doc) {
+            var opt = h("option", { value: doc.id },
+              doc.title + " (" + doc.filename + ")");
+            opt.value = doc.id;
+            uniDocSelect.appendChild(opt);
+          });
+          uniDocSelect.value = uniCurrent;
+        }
       }
 
       convFile.addEventListener("change", function () {
@@ -314,6 +329,231 @@
         convStatus.className = "error";
       });
 
+      /* ---- Universal Document Studio: matrix + wider conversions ---- */
+      var uniFile = h("input", { "class": "input", type: "file" });
+      uniFile.type = "file";
+      uniFile.multiple = true;
+      uniFile.accept = CONVERT_EXTS.concat(
+        ["pdf", "jpg", "jpeg", "png", "gif", "bmp"])
+        .map(function (e) { return "." + e; }).join(",");
+      var uniDocSelect = h("select", { "class": "input" });
+      var uniTarget = h("select", { "class": "input" });
+      ["pdf", "txt", "docx", "odt", "rtf", "html", "pptx", "odp",
+       "xlsx", "ods", "csv", "png", "jpg"].forEach(function (fmt) {
+        var opt = h("option", { value: fmt }, "." + fmt);
+        opt.value = fmt;
+        uniTarget.appendChild(opt);
+      });
+      var uniPreset = h("select", { "class": "input" });
+      var uniDpi = h("input", { "class": "input", type: "number" });
+      uniDpi.type = "number"; uniDpi.value = "150";
+      uniDpi.min = "36"; uniDpi.max = "300";
+      var uniPassword = h("input", { "class": "input", type: "password" });
+      uniPassword.type = "password";
+      uniPassword.placeholder = L("PDF password (if protected)",
+                                  "كلمة سر PDF (إن كان محميًا)");
+      var uniMsg = h("p", { "class": "muted", role: "status" });
+      var uniResult = h("div");
+      var matrixBox = h("div");
+
+      function renderMatrix(data) {
+        matrixBox.textContent = "";
+        if (data.note) {
+          matrixBox.appendChild(h("p", { "class": "muted small" },
+            data.note));
+        }
+        var tools = [];
+        tools.push("LibreOffice: " + (data.libreoffice &&
+          data.libreoffice.available ? L("found", "موجود")
+          : L("not found", "غير موجود")));
+        tools.push("pdftoppm: " + (data.pdftoppm &&
+          data.pdftoppm.available ? L("found", "موجود")
+          : L("not found", "غير موجود")));
+        tools.push("pypdf: " + (data.pypdf_available
+          ? L("installed", "مثبّت") : L("not installed", "غير مثبّت")));
+        matrixBox.appendChild(h("p", { "class": "muted small" },
+          tools.join(" · ")));
+        var table = h("table", { "class": "table" });
+        var head = h("tr");
+        [L("From", "من"), L("To", "إلى"), L("Available", "متاح"),
+         L("Method", "الطريقة"),
+         L("Fidelity / reason", "الدقة / السبب")].forEach(function (t) {
+          head.appendChild(h("th", null, t));
+        });
+        table.appendChild(head);
+        (data.conversions || []).forEach(function (entry) {
+          var tr = h("tr");
+          tr.appendChild(h("td", null, "." + entry.from));
+          tr.appendChild(h("td", null, "." + entry.to));
+          var badge = h("span",
+            { "class": "badge " + (entry.available
+                ? "badge-ok" : "badge-error") },
+            entry.available ? L("yes", "نعم") : L("no", "لا"));
+          var tdAvail = h("td"); tdAvail.appendChild(badge);
+          tr.appendChild(tdAvail);
+          tr.appendChild(h("td", null, entry.method || "—"));
+          tr.appendChild(h("td", null,
+            entry.available ? (entry.fidelity || "")
+                            : (entry.reason || "")));
+          table.appendChild(tr);
+        });
+        var wrap = h("div", { "class": "table-wrap" });
+        box(wrap, "max-height:360px;overflow:auto");
+        wrap.appendChild(table);
+        matrixBox.appendChild(wrap);
+        // Preset picker from the server (single source of truth).
+        uniPreset.textContent = "";
+        (data.presets || []).forEach(function (preset) {
+          var opt = h("option", { value: preset.name },
+            preset.label + " — " + preset.description);
+          opt.value = preset.name;
+          uniPreset.appendChild(opt);
+        });
+        if (!uniPreset.options.length) {
+          var fallback = h("option", { value: "standard" }, "Standard");
+          fallback.value = "standard";
+          uniPreset.appendChild(fallback);
+        }
+      }
+
+      function readUniFiles() {
+        var files = Array.prototype.slice.call(uniFile.files || []);
+        return Promise.all(files.map(function (file) {
+          return new Promise(function (resolve, reject) {
+            var reader = new FileReader();
+            reader.onerror = function () {
+              reject(new Error(L("Could not read ",
+                                 "تعذّرت قراءة ") + file.name));
+            };
+            reader.onload = function () {
+              resolve({ filename: file.name,
+                content_b64: String(reader.result).split(",", 2)[1] || "" });
+            };
+            reader.readAsDataURL(file);
+          });
+        }));
+      }
+
+      var uniBtn = button(L("Convert (universal)", "حوّل (شامل)"),
+        "btn btn-primary", function () {
+          var payload = { target_format: uniTarget.value,
+                          preset: uniPreset.value || "standard" };
+          var dpi = Number(uniDpi.value);
+          if (dpi) payload.dpi = dpi;
+          if (uniPassword.value) payload.password = uniPassword.value;
+          var send = function () {
+            uniBtn.disabled = true;
+            uniMsg.textContent = L("Converting…", "جارٍ التحويل…");
+            uniResult.textContent = "";
+            api.post("/api/documents/conversions", payload)
+              .then(function (res) {
+                uniMsg.textContent = L("Converted via ",
+                                       "تم التحويل بواسطة ") +
+                  (res.method || "") + ".";
+                var card = h("section", { "class": "card" });
+                (res.outputs || [res.output]).forEach(function (out) {
+                  if (!out) return;
+                  card.appendChild(h("p", null, out.filename + " (" +
+                    out.size_bytes + " bytes)"));
+                  card.appendChild(h("p", { "class": "muted small" },
+                    L("Saved at: ", "حُفظ في: ") + out.path));
+                });
+                if (res.fidelity) {
+                  card.appendChild(h("p", { "class": "muted" },
+                    res.fidelity));
+                }
+                if (res.preset) {
+                  card.appendChild(h("p", { "class": "muted" },
+                    L("Formatting preset: ", "قالب التنسيق: ") +
+                    res.preset));
+                }
+                if (res.note) {
+                  card.appendChild(h("p",
+                    { "class": "notice notice-warn" }, res.note));
+                }
+                uniResult.appendChild(card);
+                PTOS.toast(L("Conversion done", "اكتمل التحويل"), "ok");
+              }).catch(function (err) {
+                uniMsg.textContent = L("Conversion failed: ",
+                                       "فشل التحويل: ") + err.message;
+                PTOS.toast(err.message, "error");
+              }).then(function () { uniBtn.disabled = false; });
+          };
+          if (uniDocSelect.value) {
+            payload.document_id = uniDocSelect.value;
+            send();
+          } else if (uniFile.files && uniFile.files.length > 1) {
+            if (uniTarget.value !== "pdf") {
+              PTOS.toast(L("Multiple files (images) can only be " +
+                "combined into a PDF.",
+                "الملفات المتعددة (صور) يمكن دمجها في PDF فقط."),
+                "error");
+              return;
+            }
+            readUniFiles().then(function (loaded) {
+              payload.files = loaded;
+              send();
+            }).catch(function (err) { PTOS.toast(err.message, "error"); });
+          } else if (uniFile.files && uniFile.files.length === 1) {
+            readUniFiles().then(function (loaded) {
+              payload.filename = loaded[0].filename;
+              payload.content_b64 = loaded[0].content_b64;
+              send();
+            }).catch(function (err) { PTOS.toast(err.message, "error"); });
+          } else {
+            PTOS.toast(L("Choose a file or an imported document first.",
+                         "اختر ملفًا أو مستندًا مستوردًا أولًا."),
+                       "error");
+          }
+        });
+
+      var uniCard = h("section", { "class": "card" });
+      uniCard.appendChild(h("h3", null, L(
+        "Universal Document Studio — conversion matrix",
+        "استوديو المستندات الشامل — مصفوفة التحويل")));
+      uniCard.appendChild(h("p", { "class": "muted" }, L(
+        "What can actually be converted on this computer right now, " +
+        "and how. Images (JPG/PNG) become PDF with the built-in " +
+        "converter; PDF pages become images via pdftoppm if installed; " +
+        "office files convert via LibreOffice within their family " +
+        "(Word ↔ PowerPoint is not something LibreOffice can do, so it " +
+        "is honestly listed as unavailable). No conversion is 100% " +
+        "faithful — always check the output.",
+        "ما يمكن تحويله فعليًا على هذا الجهاز الآن وكيف. الصور " +
+        "(JPG/PNG) تصبح PDF بالمحوّل المدمج؛ وصفحات PDF تصبح صورًا " +
+        "عبر pdftoppm إن كان مثبّتًا؛ وملفات الأوفيس تتحول عبر " +
+        "LibreOffice داخل عائلتها (Word ↔ PowerPoint ليس مما يستطيعه " +
+        "LibreOffice، لذا يُذكر بصدق أنه غير متاح). لا تحويل دقيق " +
+        "100% — تحقق دائمًا من النتيجة.")));
+      var uniRow = box(h("div"), "display:flex;gap:12px;flex-wrap:wrap");
+      uniRow.appendChild(field(
+        L("File(s) — multiple images combine into one PDF",
+          "ملف/ملفات — صور متعددة تُدمج في PDF واحد"), uniFile));
+      uniRow.appendChild(field(L("…or imported document",
+                                 "…أو مستند مستورد"), uniDocSelect));
+      uniRow.appendChild(field(L("Convert to", "التحويل إلى"), uniTarget));
+      uniCard.appendChild(uniRow);
+      var uniRow2 = box(h("div"), "display:flex;gap:12px;flex-wrap:wrap");
+      uniRow2.appendChild(field(
+        L("Formatting preset (for .docx output)",
+          "قالب التنسيق (لإخراج .docx)"), uniPreset));
+      uniRow2.appendChild(field(
+        L("DPI (PDF → image)", "الدقة DPI (PDF ← صورة)"), uniDpi));
+      uniRow2.appendChild(field(L("Password", "كلمة السر"), uniPassword));
+      uniCard.appendChild(uniRow2);
+      uniCard.appendChild(uniBtn);
+      uniCard.appendChild(uniMsg);
+      uniCard.appendChild(uniResult);
+      uniCard.appendChild(matrixBox);
+
+      api.get("/api/documents/conversions/matrix").then(renderMatrix)
+        .catch(function (err) {
+          matrixBox.textContent = "";
+          matrixBox.appendChild(h("p", { "class": "error" }, L(
+            "Could not load the conversion matrix: ",
+            "تعذّر تحميل مصفوفة التحويل: ") + err.message));
+        });
+
       /* ---- search + list ---- */
       var searchInput = textInput("Search title, filename and full text…");
       var listBox = h("div");
@@ -407,6 +647,7 @@
       el.appendChild(sub);
       el.appendChild(importCard);
       el.appendChild(convCard);
+      el.appendChild(uniCard);
       el.appendChild(searchRow);
       el.appendChild(listBox);
       el.appendChild(detailBox);

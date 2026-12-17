@@ -10,6 +10,8 @@
       ar: "مهام وعادات بسلاسل متصلة ويوميات وأهداف." },
     { id: "documents", en: "Extract and convert text from your local documents.",
       ar: "استخراج النصوص وتحويلها من مستنداتك المحلية." },
+    { id: "pdf", en: "Merge, split, reorder, rotate, encrypt and batch-process PDFs locally.",
+      ar: "دمج ملفات PDF وتقسيمها وإعادة ترتيبها وتدويرها وتشفيرها ومعالجتها جماعيًا محليًا." },
     { id: "knowledge", en: "Notes and sources you keep, searchable on this device.",
       ar: "ملاحظات ومصادر تحتفظ بها، قابلة للبحث على هذا الجهاز." },
     { id: "data", en: "Inspect and work with your local datasets and tables.",
@@ -25,7 +27,9 @@
     { id: "backup", en: "Export and restore your local databases safely.",
       ar: "تصدير قواعد بياناتك المحلية واستعادتها بأمان." },
     { id: "settings", en: "Preferences for this workstation.",
-      ar: "تفضيلات محطة العمل هذه." }
+      ar: "تفضيلات محطة العمل هذه." },
+    { id: "about", en: "The vision: seven principles, the ecosystem, and what this project is not.",
+      ar: "الرؤية: المبادئ السبعة، والمنظومة، وما ليس عليه هذا المشروع." }
   ];
 
   var STR = {
